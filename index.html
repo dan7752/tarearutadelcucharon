@@ -1,0 +1,1641 @@
+<!DOCTYPE html><html lang="es"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>La Ruta del Cucharón</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    
+    <style>
+        #map { height: 100%; width: 100%; }
+        #miniMap { height: 140px; width: 100%; border-radius: 8px; border: 1px solid #d1d5db; cursor: crosshair; }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .leaflet-popup-content-wrapper { padding: 0 !important; overflow: hidden; border-radius: 12px; }
+        .leaflet-popup-content { margin: 0 !important; width: 240px !important; padding: 10px !important; font-size: 11px; }
+        
+        .insumo-item-pendiente { background-color: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .insumo-item-completado { background-color: #f3f4f6; color: #6b7280; border: 1px solid #d1d5db; text-decoration: line-through; opacity: 0.65; }
+    </style></head><body class="bg-gray-100 font-sans h-screen flex flex-col overflow-hidden relative">
+
+    <div id="sidebarLeft" class="fixed inset-y-0 left-0 w-72 bg-zinc-900 text-white z-[3000] -translate-x-full transition-transform duration-300 shadow-2xl flex flex-col justify-between">
+        <div>
+            <div class="bg-zinc-950 p-4 flex justify-between items-center border-b border-zinc-800">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">🍳</span>
+                    <span class="font-black text-xs uppercase tracking-wider text-teal-400">Navegación</span>
+                </div>
+                <button onclick="toggleSidebarLeft()" class="text-gray-400 hover:text-white text-sm p-1 cursor-pointer">✕</button>
+            </div>
+            <div class="p-3 space-y-1">
+                <button onclick="openCreatorProfileView(); toggleSidebarLeft();" class="w-full text-left bg-zinc-800 hover:bg-teal-700 p-2.5 rounded-xl transition text-xs font-bold flex items-center gap-2 cursor-pointer">
+                    👑 Ver Perfil del Creador
+                </button>
+            </div>
+        </div>
+        <div class="p-3 bg-zinc-950 border-t border-zinc-800 text-center text-[10px] text-zinc-500 font-medium">
+            Ruta del Cucharón © 2026
+        </div>
+    </div>
+
+    <header class="bg-teal-600 text-white h-[65px] px-4 flex items-center justify-between shadow-md shrink-0 z-30">
+        <div onclick="toggleSidebarLeft()" class="flex items-center gap-2 cursor-pointer hover:opacity-90 select-none group">
+            <span class="text-xl transition-transform group-hover:scale-110">🍳</span>
+            <div>
+                <h1 class="font-black text-sm md:text-lg tracking-tight leading-none group-hover:text-teal-100 transition">Ruta del Cucharón</h1>
+                <span class="text-[10px] text-teal-100 font-medium">Panel Comunitario de Ollas Comunes</span>
+            </div>
+        </div>
+
+        <div class="flex items-center bg-white text-gray-800 rounded-full pl-4 pr-1 py-1 w-44 md:w-96 border border-teal-200">
+            <input type="text" id="globalSearch" placeholder="Buscar ollas o distritos..." class="w-full bg-transparent focus:outline-none text-xs">
+            <button onclick="triggerGlobalSearch()" class="bg-teal-600 text-white rounded-full p-1 px-3 text-xs font-bold hover:bg-teal-700 transition cursor-pointer">Buscar</button>
+        </div>
+        
+        <div class="flex gap-1.5" id="authNavButtons"></div>
+    </header>
+
+    <div class="flex flex-1 relative overflow-hidden w-full h-full">
+        
+        <div id="persistentProfilePanel" class="hidden w-85 md:w-96 bg-gray-100 border-r border-gray-200 shadow-2xl flex flex-col h-full shrink-0 z-20">
+            
+            <div id="panelHeaderBar" class="bg-teal-700 text-white p-3 flex justify-between items-center shrink-0">
+                <div>
+                    <h3 id="panelHeaderTitle" class="font-bold text-xs text-amber-400">📋 Perfil Comunitario</h3>
+                    <p id="panelHeaderSubtitle" class="text-[10px] text-teal-100">Información de libre acceso</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="adminMessagesBtn" onclick="toggleMessagesDropdown()" class="hidden bg-blue-600 hover:bg-blue-700 text-white font-black text-[10px] px-2 py-1 rounded-lg transition">
+                        ✉️ Chats: <span id="messagesCount">0</span>
+                    </button>
+                    <button id="adminAlertBtn" onclick="toggleAlertsDropdown()" class="hidden bg-red-600 hover:bg-red-700 text-white font-black text-[10px] px-2 py-1 rounded-lg transition">
+                        🔔 Bajas: <span id="alertCount">0</span>
+                    </button>
+                    <button onclick="closeCurrentProfileViewOnly()" class="text-gray-300 hover:text-white text-sm cursor-pointer p-1">✕</button>
+                </div>
+            </div>
+
+            <div id="alertsDropdown" class="hidden bg-zinc-800 p-2 text-[11px] text-zinc-200 max-h-40 overflow-y-auto border-b border-zinc-700 custom-scroll">
+                <p class="font-bold text-amber-400 mb-1">📋 Historial / Alertas de Olla en Baja:</p>
+                <div id="alertsList" class="space-y-1"></div>
+            </div>
+
+            <div id="messagesDropdown" class="hidden bg-slate-800 p-2 text-[11px] text-slate-200 max-h-40 overflow-y-auto border-b border-slate-700 custom-scroll">
+                <p class="font-bold text-blue-400 mb-1">💬 Chats con mensajes nuevos:</p>
+                <div id="messagesList" class="space-y-1"></div>
+            </div>
+
+            <div id="adminStickyExitBar" class="hidden bg-amber-500 text-zinc-950 px-3 py-1.5 text-[11px] font-black flex justify-between items-center shadow-inner shrink-0">
+                <span>🛡️ MODO ADMINISTRADOR ACTIVO</span>
+                <button onclick="completelyExitAdminMode()" class="bg-zinc-900 text-white px-2.5 py-0.5 rounded shadow hover:bg-zinc-800 transition cursor-pointer">🚪 Salir de Modo Admin</button>
+            </div>
+
+            <div id="creatorProfileView" class="hidden flex-1 overflow-y-auto custom-scroll text-gray-700 text-xs pb-6">
+                <div id="creatorCover" class="w-full h-32 bg-zinc-300 bg-cover bg-center relative">
+                    <label id="creatorCoverUploadBtn" class="hidden absolute bottom-2 right-2 bg-black/60 text-white font-bold text-[9px] px-2 py-1 rounded cursor-pointer hover:bg-black/80">
+                        📷 Cambiar Portada
+                        <input type="file" accept="image/*" class="hidden" onchange="uploadCreatorImage(this, 'portadaUrl')">
+                    </label>
+                </div>
+                <div class="px-4 relative -mt-10 flex items-end justify-between mb-4">
+                    <div id="creatorAvatar" class="w-20 h-20 rounded-full border-4 border-white bg-zinc-200 shadow bg-cover bg-center relative overflow-hidden">
+                        <label id="creatorAvatarUploadBtn" class="hidden absolute inset-0 bg-black/40 flex items-center justify-center text-white text-[8px] font-bold cursor-pointer opacity-0 hover:opacity-100 transition text-center p-1">
+                            Cambiar Foto
+                            <input type="file" accept="image/*" class="hidden" onchange="uploadCreatorImage(this, 'avatarUrl')">
+                        </label>
+                    </div>
+                    <span class="text-[10px] font-black px-3 py-1 rounded-full uppercase bg-teal-600 text-white shadow">👑 Fundador</span>
+                </div>
+
+                <div class="px-4 space-y-4">
+                    <div id="creatorProfileEditForm" class="hidden space-y-4">
+                        <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                            <label class="font-bold text-gray-500 uppercase text-[9px] block">Nombre / Título del Perfil</label>
+                            <input type="text" id="editCreatorTitle" class="w-full border p-2 rounded text-xs focus:outline-teal-500" placeholder="Ej. El Creador de la Plataforma">
+                            
+                            <label class="font-bold text-gray-500 uppercase text-[9px] block pt-1">Descripción / Sobre Mí</label>
+                            <textarea id="editCreatorBio" rows="3" class="w-full border p-2 rounded text-xs focus:outline-teal-500 resize-none custom-scroll" placeholder="Escribe aquí tu descripción personal..."></textarea>
+                        </div>
+
+                        <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                            <span class="font-black text-teal-700 uppercase text-[10px] block">⚙️ Funciones e Información Personalizada</span>
+                            
+                            <div>
+                                <label class="font-bold text-gray-400 text-[9px] block">Función 1 - Nombre del Campo</label>
+                                <input type="text" id="editCreatorF1Title" class="w-full border p-1 rounded text-xs" placeholder="Ej. Nuestra Misión">
+                                <label class="font-bold text-gray-400 text-[9px] block mt-1">Función 1 - Descripción</label>
+                                <textarea id="editCreatorF1Desc" rows="2" class="w-full border p-1 rounded text-xs resize-none" placeholder="Texto de la función 1..."></textarea>
+                            </div>
+
+                            <div class="pt-2 border-t border-gray-100">
+                                <label class="font-bold text-gray-400 text-[9px] block">Función 2 - Nombre del Campo</label>
+                                <input type="text" id="editCreatorF2Title" class="w-full border p-1 rounded text-xs" placeholder="Ej. Nuestra Visión">
+                                <label class="font-bold text-gray-400 text-[9px] block mt-1">Función 2 - Descripción</label>
+                                <textarea id="editCreatorF2Desc" rows="2" class="w-full border p-1 rounded text-xs resize-none" placeholder="Texto de la función 2..."></textarea>
+                            </div>
+
+                            <div class="pt-2 border-t border-gray-100">
+                                <label class="font-bold text-gray-400 text-[9px] block">Función 3 - Nombre del Campo</label>
+                                <input type="text" id="editCreatorF3Title" class="w-full border p-1 rounded text-xs" placeholder="Ej. Objetivos Globales">
+                                <label class="font-bold text-gray-400 text-[9px] block mt-1">Función 3 - Descripción</label>
+                                <textarea id="editCreatorF3Desc" rows="2" class="w-full border p-1 rounded text-xs resize-none" placeholder="Texto de la función 3..."></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="creatorProfilePublicDisplay" class="space-y-4">
+                        <div id="displayCreatorMainBox" class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-1">
+                            <h2 id="displayCreatorTitle" class="font-black text-gray-900 text-base"></h2>
+                            <p id="displayCreatorBio" class="text-gray-600 leading-relaxed whitespace-pre-line"></p>
+                        </div>
+
+                        <div id="displayCreatorF1Box" class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm hidden">
+                            <span id="displayCreatorF1Title" class="font-black text-teal-700 uppercase text-[10px]"></span>
+                            <p id="displayCreatorF1Desc" class="text-gray-600 mt-1 whitespace-pre-line"></p>
+                        </div>
+
+                        <div id="displayCreatorF2Box" class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm hidden">
+                            <span id="displayCreatorF2Title" class="font-black text-purple-700 uppercase text-[10px]"></span>
+                            <p id="displayCreatorF2Desc" class="text-gray-600 mt-1 whitespace-pre-line"></p>
+                        </div>
+
+                        <div id="displayCreatorF3Box" class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm hidden">
+                            <span id="displayCreatorF3Title" class="font-black text-amber-700 uppercase text-[10px]"></span>
+                            <p id="displayCreatorF3Desc" class="text-gray-600 mt-1 whitespace-pre-line"></p>
+                        </div>
+                    </div>
+
+                    <button id="saveCreatorProfileBtn" onclick="handleSaveCreatorProfile()" class="hidden w-full bg-teal-600 hover:bg-teal-700 text-white font-black py-2.5 rounded-xl shadow transition uppercase tracking-wider text-[11px]">
+                        💾 Guardar Información Cambiada
+                    </button>
+                </div>
+            </div>
+
+            <div id="publicSocialProfileView" class="hidden flex-1 overflow-y-auto custom-scroll text-gray-700 text-xs pb-6">
+                <div id="socialCover" class="w-full h-32 bg-zinc-300 bg-cover bg-center relative"></div>
+                <div class="px-4 relative -mt-10 flex items-end justify-between mb-2">
+                    <div id="socialAvatar" class="w-20 h-20 rounded-full border-4 border-white bg-zinc-200 shadow bg-cover bg-center"></div>
+                    <div id="socialStatusBadge" class="text-[10px] font-black px-3 py-1 rounded-full uppercase shadow"></div>
+                </div>
+                
+                <div class="px-4 space-y-3">
+                    <div>
+                        <h2 id="socialName" class="text-xl font-black text-gray-900 leading-tight"></h2>
+                        <p id="socialDistrict" class="text-xs text-teal-600 font-bold"></p>
+                    </div>
+
+                    <a href="#donacionesSeccionPublica" class="block text-center bg-rose-600 hover:bg-rose-700 text-white font-black py-2.5 rounded-xl shadow-md transition uppercase text-[11px] tracking-wider">
+                        💝 Deseo Donar / Apoyar a esta Olla
+                    </a>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm text-center space-y-1">
+                        <span class="font-bold text-gray-500 uppercase text-[10px] block">⭐ Reputación de la Comunidad</span>
+                        <div class="flex items-center justify-center gap-1">
+                            <span id="socialRatingAverage" class="text-2xl font-black text-zinc-800">0.0</span>
+                            <div id="socialStarsContainer" class="flex text-amber-400 text-lg tracking-tighter"></div>
+                            <span id="socialRatingCount" class="text-gray-400 text-[10px] ml-1">(0 votos)</span>
+                        </div>
+                        <div class="flex justify-center gap-3 text-xl cursor-pointer pt-0.5">
+                            <span onclick="submitRating(1)" class="hover:scale-125 transition">⭐</span>
+                            <span onclick="submitRating(2)" class="hover:scale-125 transition">⭐</span>
+                            <span onclick="submitRating(3)" class="hover:scale-125 transition">⭐</span>
+                            <span onclick="submitRating(4)" class="hover:scale-125 transition">⭐</span>
+                            <span onclick="submitRating(5)" class="hover:scale-125 transition">⭐</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                        <p><strong>📍 Dirección:</strong> <span id="socialAddress" class="select-text"></span></p>
+                        <p><strong>👤 Responsable:</strong> <span id="socialLeader" class="select-text"></span></p>
+                        <p><strong>📞 Teléfono Celular:</strong> <span id="socialPhone" class="select-text"></span></p>
+                        <div id="socialWhatsappContainer"></div>
+                        <div id="socialMapsBtnContainer" class="pt-1"></div>
+                    </div>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-1.5">
+                        <span class="font-bold text-gray-500 uppercase text-[10px] block">📊 Nivel de Abastecimiento Actual</span>
+                        <div class="w-full bg-gray-200 h-3 rounded-full overflow-hidden">
+                            <div id="socialProgressBar" class="h-full transition-all duration-500 w-full"></div>
+                        </div>
+                        <p id="socialProgressText" class="text-right text-[10px] font-bold text-gray-600">Calculando...</p>
+                    </div>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                        <div class="flex justify-between items-center">
+                            <span class="font-bold text-teal-700 uppercase text-[10px] block">🍏 Alimentos Faltantes</span>
+                            <button onclick="copyCurrentInsumosListToClipboard()" type="button" class="bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded px-2 py-0.5 font-black text-[9px] cursor-pointer transition">📋 Copiar Lista</button>
+                        </div>
+                        <div id="socialInsumosBox" class="flex flex-wrap gap-1"></div>
+                    </div>
+
+                    <div id="donacionesSeccionPublica" class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2 scroll-mt-4">
+                        <span class="font-bold text-orange-700 uppercase text-[10px] block">💳 Métodos de Depósito Oficiales</span>
+                        <div id="socialBancosBox" class="space-y-1.5"></div>
+                        <div id="socialQrBox" class="text-center hidden pt-2 border-t border-gray-100 mt-2">
+                            <p class="text-[10px] text-gray-400 font-medium mb-1">Escanea o descarga el código QR:</p>
+                            <img id="socialQrImg" class="w-36 h-36 mx-auto border rounded bg-white p-1 object-contain shadow-sm" alt="QR Olla Común">
+                            <button id="downloadQrBtn" type="button" class="mt-2 bg-gray-800 text-white font-bold text-[10px] px-3 py-1 rounded-lg hover:bg-gray-950 transition cursor-pointer">📥 Descargar imagen QR</button>
+                        </div>
+                    </div>
+
+                    <div id="chatSectionContainerInAdminView" class="hidden bg-zinc-900 text-white p-3 rounded-xl border border-zinc-700 shadow-md flex flex-col h-64">
+                        <span class="font-bold text-amber-400 uppercase text-[10px] block mb-1">💬 Chat de Soporte Interno con Encargada</span>
+                        <div id="chatBoxMessagesAdminView" class="flex-1 overflow-y-auto custom-scroll bg-zinc-800 border border-zinc-700 p-2 rounded mb-1.5 space-y-2 text-[11px]"></div>
+                        <div class="flex gap-1 shrink-0">
+                            <input type="text" id="chatInputAdminView" onkeydown="if(event.key==='Enter') sendChatMessage('chatInputAdminView')" placeholder="Escribir como Administrador... (Máx 100 palabras)" class="w-full bg-zinc-700 border border-zinc-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                            <button type="button" onclick="sendChatMessage('chatInputAdminView')" class="bg-amber-500 text-zinc-950 font-black px-3 rounded text-xs cursor-pointer hover:bg-amber-400 transition">Enviar</button>
+                        </div>
+                    </div>
+
+                    <div id="adminControlsInsideProfile" class="hidden bg-red-50 p-3 rounded-xl border border-red-200 shadow-inner space-y-2">
+                        <span class="font-black text-red-700 uppercase text-[10px] tracking-wider block">🛠️ Herramientas Administrativas</span>
+                        <p class="text-[11px]">Correo de la encargada: <span id="adminFieldEmail" class="font-mono font-bold text-zinc-900"></span></p>
+                        <button onclick="handleDeleteOllaPermanently()" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-2 rounded-xl transition uppercase text-[11px] tracking-wider">
+                            ❌ Eliminar Totalmente de la Plataforma
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="profileForm" class="hidden overflow-y-auto custom-scroll text-gray-700 text-xs flex-1 space-y-4 pb-6">
+                <input type="hidden" id="profileKey">
+
+                <div class="bg-white border-b border-gray-200 pb-3">
+                    <div id="profileCoverPreview" class="w-full h-28 bg-zinc-300 relative bg-cover bg-center">
+                        <label class="absolute bottom-2 right-2 bg-black/60 text-white font-bold text-[10px] px-2 py-1 rounded cursor-pointer hover:bg-black/80 shadow z-10">
+                            📷 Cambiar Portada
+                            <input type="file" id="profileCoverFile" accept="image/*" class="hidden" onchange="previewAndUpdateImage(this, 'profileCoverPreview')">
+                        </label>
+                        <div id="profileCoverProgress" class="hidden absolute inset-0 bg-black/50 text-white flex items-center justify-center font-bold text-[10px]">🔄 Procesando...</div>
+                    </div>
+                    <div class="px-4 relative -mt-8 flex items-end justify-between">
+                        <div id="profileAvatarPreview" class="w-18 h-18 rounded-full border-4 border-white bg-zinc-200 shadow bg-cover bg-center relative overflow-hidden z-10">
+                            <label class="absolute inset-0 bg-black/40 opacity-0 hover:opacity-100 flex items-center justify-center text-white text-[9px] font-bold cursor-pointer transition text-center p-1">
+                                Cambiar Foto
+                                <input type="file" id="profileAvatarFile" accept="image/*" class="hidden" onchange="previewAndUpdateImage(this, 'profileAvatarPreview')">
+                            </label>
+                            <div id="profileAvatarProgress" class="hidden absolute inset-0 bg-black/50 text-white flex items-center justify-center font-bold text-[8px] text-center">🔄</div>
+                        </div>
+                        <div id="profileStatusBadgeForm" class="text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-sm uppercase z-10">Cargando...</div>
+                    </div>
+                </div>
+
+                <div class="px-3 space-y-3">
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                        <span class="font-bold text-teal-700 text-[11px] block uppercase">📝 Identidad de la Olla</span>
+                        <div>
+                            <label class="block text-gray-500 font-medium mb-0.5">Nombre de la Olla:</label>
+                            <input type="text" id="profileName" class="w-full border p-1.5 rounded text-xs">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-gray-500 font-medium mb-0.5">Responsable:</label>
+                                <input type="text" id="profileLeader" class="w-full border p-1.5 rounded text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-gray-500 font-medium mb-0.5">Celular Olla:</label>
+                                <input type="text" id="profilePhone" class="w-full border p-1.5 rounded text-xs">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-gray-500 font-medium mb-0.5">Número de WhatsApp (Sin el 51):</label>
+                            <input type="text" id="profileTargetWhatsapp" placeholder="Ej: 987654321" class="w-full border p-1.5 rounded text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-gray-500 font-medium mb-0.5">Dirección:</label>
+                            <input type="text" id="profileAddress" class="w-full border p-1.5 rounded text-xs">
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                        <div class="flex justify-between items-center">
+                            <span class="font-bold text-teal-700 text-[11px] block uppercase">🍏 Necesidades Faltantes</span>
+                            <div class="flex gap-1">
+                                <button type="button" onclick="copyCurrentInsumosListToClipboard()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 rounded px-2 py-0.5 font-bold text-[9px] cursor-pointer transition">📋 Copiar</button>
+                                <button type="button" onclick="pasteInsumosListFromClipboard()" class="bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded px-2 py-0.5 font-black text-[9px] cursor-pointer transition">📥 Pegar</button>
+                            </div>
+                        </div>
+                        <div class="flex gap-1">
+                            <input type="text" id="inputInsumo" placeholder="Ej: Sacos de Arroz" class="w-full border border-gray-300 rounded p-1.5 text-xs focus:outline-teal-500">
+                            <button type="button" onclick="addInsumoDynamic()" class="bg-teal-600 text-white px-3 rounded font-bold hover:bg-teal-700 transition">+</button>
+                        </div>
+                        <div id="profileInsumosContenedor" class="bg-gray-50 p-2 rounded border border-gray-200 min-h-[50px] flex flex-wrap gap-1"></div>
+                    </div>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                        <span class="font-bold text-orange-700 text-[11px] block uppercase">💳 Métodos de Depósito</span>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <input type="text" id="inputBankName" placeholder="Ej: Yape, Plin" class="border p-1.5 rounded text-xs">
+                            <input type="text" id="inputBankAccount" placeholder="Número o cuenta" class="border p-1.5 rounded text-xs">
+                        </div>
+                        <input type="text" id="inputBankHolder" placeholder="Nombre completo del titular" class="w-full border p-1.5 rounded text-xs">
+                        <button type="button" onclick="addBankDynamic()" class="w-full bg-orange-600 text-white py-1 rounded font-bold hover:bg-orange-700 transition">+ Agregar Cuenta</button>
+                        <div id="profileBancosContenedor" class="space-y-1 bg-gray-50 p-2 rounded border max-h-32 overflow-y-auto custom-scroll"></div>
+                        <div>
+                            <label class="block text-gray-500 font-medium mb-1">Imagen de Código QR:</label>
+                            <input type="file" id="profileQrFile" accept="image/*" class="w-full text-[11px] cursor-pointer">
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                        <span class="font-bold text-zinc-600 text-[11px] block uppercase">🔐 Credenciales de Acceso</span>
+                        <div>
+                            <label class="block text-gray-400 font-medium mb-0.5">Correo de registro:</label>
+                            <input type="text" id="profileEmailDisplay" disabled class="w-full border p-1.5 rounded bg-gray-100 cursor-not-allowed text-gray-500">
+                        </div>
+                        <div>
+                            <label class="block text-gray-500 font-medium mb-0.5">Contraseña:</label>
+                            <div class="relative flex items-center">
+                                <input type="password" id="profilePassword" class="w-full border p-1.5 rounded pr-8 font-mono text-xs">
+                                <button type="button" onclick="togglePassVisibility('profilePassword')" class="absolute right-2 text-gray-400 text-sm">👁️</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-blue-50 p-3 rounded-xl border border-blue-200 shadow-sm flex flex-col h-64 space-y-1">
+                        <span class="font-bold text-blue-800 uppercase text-[10px] block">💬 Chat Directo con Administración</span>
+                        <div id="chatBoxMessagesEncargadaView" class="flex-1 overflow-y-auto custom-scroll bg-white border p-2 rounded space-y-2 text-[11px]"></div>
+                        <div class="flex gap-1 shrink-0">
+                            <input type="text" id="chatInputEncargadaView" onkeydown="if(event.key==='Enter') sendChatMessage('chatInputEncargadaView')" placeholder="Escribe tu consulta... (Máx 100 palabras)" class="w-full border rounded px-2 py-1 text-xs bg-white focus:outline-blue-500">
+                            <button type="button" onclick="sendChatMessage('chatInputEncargadaView')" class="bg-blue-600 text-white font-black px-3 rounded text-xs cursor-pointer hover:bg-blue-700 transition">Enviar</button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2 pt-2">
+                        <button type="button" onclick="handleUpdateProfile()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 rounded-xl shadow cursor-pointer transition">💾 Guardar Cambios</button>
+                        <button type="button" onclick="handleDeactivateOlla()" class="w-full bg-orange-600 hover:bg-orange-700 text-white font-black py-2 rounded-xl shadow cursor-pointer transition">⚠️ Dar de Baja mi Olla</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex-1 h-full relative z-10">
+            <div id="map"></div>
+        </div>
+
+        <div id="sidebarRight" class="absolute top-4 right-4 z-[1000] bg-white/95 backdrop-blur-md w-72 max-h-[80vh] rounded-2xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden transition-all duration-300">
+            <div class="bg-gray-100 px-4 py-2.5 border-b border-gray-200 flex justify-between items-center">
+                <h2 class="font-bold text-gray-700 text-xs flex items-center gap-1.5">📊 Ollas Activas <span id="ollasCount" class="bg-teal-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black">0</span></h2>
+                <button onclick="toggleSidebarRight()" class="text-gray-400 font-bold text-xs cursor-pointer hover:text-gray-600">✕</button>
+            </div>
+            <div id="ollasList" class="overflow-y-auto p-2 space-y-1.5 flex-1 custom-scroll bg-white/50"></div>
+        </div>
+        <button id="openSidebarRightBtn" onclick="toggleSidebarRight()" class="hidden absolute top-4 right-4 z-[1000] bg-white p-3 rounded-full shadow-xl border border-gray-200 text-lg cursor-pointer">📋</button>
+    </div>
+
+    <div id="minimizedSessionBar" onclick="maximizeEncargadaSession()" class="hidden fixed bottom-4 left-4 z-[2000] bg-teal-700 hover:bg-teal-800 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-teal-500 flex items-center gap-3 cursor-pointer transition">
+        <span class="text-base animate-pulse">🍲</span>
+        <div class="text-[11px]">
+            <p class="font-black leading-none">Mi Olla Abierta</p>
+            <p class="text-[9px] text-teal-200">Clic para volver a editar</p>
+        </div>
+    </div>
+
+    <div id="loginModal" class="fixed inset-0 bg-black/50 z-[2000] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-xl w-full max-w-sm shadow-2xl overflow-hidden text-xs">
+            <div class="bg-teal-600 text-white px-4 py-3 font-bold">👤 Ingreso Encargada</div>
+            <form onsubmit="handleLogin(event)" class="p-4 space-y-3">
+                <input type="email" id="loginEmail" placeholder="Correo electrónico" required class="w-full border p-2 rounded focus:outline-teal-500">
+                <div class="relative flex items-center">
+                    <input type="password" id="loginPassword" placeholder="Contraseña" required class="w-full border p-2 rounded focus:outline-teal-500 w-full pr-8">
+                    <button type="button" onclick="togglePassVisibility('loginPassword')" class="absolute right-2 text-gray-400 text-sm">👁️</button>
+                </div>
+                <div class="flex justify-end gap-2 font-bold pt-1">
+                    <button type="button" onclick="document.getElementById('loginModal').classList.add('hidden')" class="px-3 py-1 text-gray-500 cursor-pointer">Cancelar</button>
+                    <button type="submit" class="px-4 py-1 bg-teal-600 text-white rounded cursor-pointer">Entrar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="registerModal" class="fixed inset-0 bg-black/50 z-[2000] hidden flex items-center justify-center p-4 overflow-y-auto backdrop-blur-sm">
+        <div class="bg-white rounded-xl w-full max-w-md shadow-2xl flex flex-col max-h-[90vh] text-xs">
+            <div class="bg-teal-600 text-white px-4 py-2.5 font-bold shrink-0">📝 Registro de Nueva Olla Común</div>
+            <form id="registerForm" onsubmit="handleRegister(event)" class="p-4 space-y-3 overflow-y-auto custom-scroll text-gray-700">
+                
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-gray-400 font-bold mb-0.5">Correo Cuenta *</label>
+                        <input type="email" id="formEmail" required class="w-full border p-2 rounded">
+                    </div>
+                    <div>
+                        <label class="block text-gray-400 font-bold mb-0.5">Contraseña *</label>
+                        <div class="relative flex items-center">
+                            <input type="password" id="formPassword" required class="w-full border p-2 rounded pr-8">
+                            <button type="button" onclick="togglePassVisibility('formPassword')" class="absolute right-2 text-gray-400 text-sm">👁️</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-gray-400 font-bold mb-0.5">Nombre Olla *</label>
+                        <input type="text" id="formName" required class="w-full border p-2 rounded">
+                    </div>
+                    <div>
+                        <label class="block text-gray-400 font-bold mb-0.5">Distrito *</label>
+                        <input type="text" id="formDistrict" required class="w-full border p-2 rounded">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-gray-400 font-bold mb-0.5">Dirección Exacta *</label>
+                    <input type="text" id="formAddress" required class="w-full border p-2 rounded">
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-gray-400 font-bold mb-0.5">Nombre Responsable *</label>
+                        <input type="text" id="formLeader" required class="w-full border p-2 rounded">
+                    </div>
+                    <div>
+                        <label class="block text-gray-400 font-bold mb-0.5">Celular de Contacto *</label>
+                        <input type="text" id="formPhone" required class="w-full border p-2 rounded">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-gray-400 font-bold mb-0.5">Número de WhatsApp (Opcional):</label>
+                    <input type="text" id="formWhatsapp" placeholder="Ej: 987654321" class="w-full border p-2 rounded">
+                </div>
+
+                <div class="bg-orange-50 p-2.5 rounded-lg border border-orange-200 space-y-2">
+                    <p class="font-bold text-orange-800">💳 Métodos de Depósito Inicial</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="text" id="formBankName" placeholder="Ej: Yape / Plin" class="border p-2 rounded bg-white">
+                        <input type="text" id="formBankAccount" placeholder="Número de cuenta" class="border p-2 rounded bg-white">
+                    </div>
+                    <input type="text" id="formBankHolder" placeholder="Nombre completo del Titular" class="w-full border p-2 rounded bg-white">
+                    <div>
+                        <label class="block text-orange-700 mb-0.5 font-medium">Subir Imagen Código QR:</label>
+                        <input type="file" id="formQrFile" accept="image/*" class="w-full text-[11px] bg-white border rounded p-1 cursor-pointer">
+                    </div>
+                </div>
+                
+                <div class="bg-gray-50 p-2.5 rounded-lg border border-gray-200 space-y-1.5">
+                    <div class="flex justify-between items-center">
+                        <span class="font-bold text-teal-600">📍 Posicionamiento Exacto</span>
+                        <button type="button" onclick="getCurrentLocationGPS()" class="bg-teal-600 text-white text-[10px] font-bold px-2 py-0.5 rounded cursor-pointer">🎯 Activar GPS Celular</button>
+                    </div>
+                    <p class="text-[10px] text-gray-400 leading-tight">Haz clic en cualquier parte del mapa inferior y el pin te seguirá automáticamente.</p>
+                    <div id="miniMap"></div>
+                    <input type="hidden" id="formLat"><input type="hidden" id="formLng">
+                </div>
+
+                <div class="bg-red-50 p-2.5 rounded-lg border border-red-200 space-y-1.5">
+                    <p class="font-bold text-red-800 uppercase text-[10px] tracking-wider">⚠️ DECLARACIÓN EXPRESA DE DESLINDE DE RESPONSABILIDAD</p>
+                    <div class="text-[9px] text-gray-600 leading-normal max-h-24 overflow-y-auto border border-red-100 bg-white p-1.5 rounded custom-scroll text-justify select-none">
+                        Al completar este registro, la persona usuaria declara de forma voluntaria, expresa e irrevocable que exonera y deslinda de toda responsabilidad legal, civil, penal, administrativa o comercial a los creadores, administradores y desarrolladores de la plataforma "La Ruta del Cucharón". 
+                        Se entiende y acepta que esta página web actúa exclusivamente como una herramienta informática de libre difusión y mapeo con carácter estrictamente informativo y comunitario, y no ejerce control, supervisión ni fiscalización sobre la veracidad, legitimidad, procedencia, calidad o inocuidad de las ollas inscritas, de los insumos solicitados, ni del origen o destino de los fondos monetarios donados. 
+                        Cualquier tipo de transacción económica, coordinación directa de donaciones, uso indebido de los canales de recaudación (como Yape, Plin o transferencias bancarias), reclamo por alimentos dañados o alteración de datos personales es de exclusiva responsabilidad mutua entre el donante y la encargada de la olla comunitaria registrada. Los desarrolladores no garantizan la continuidad permanente del servicio ni se hacen responsables de pérdidas de información o perjuicios derivados de interacciones de terceros.
+                    </div>
+                    <label class="flex items-start gap-2 font-bold text-gray-800 text-[10px] mt-1 cursor-pointer select-none">
+                        <input type="checkbox" id="privacyCheck" onchange="toggleRegisterButton()" class="mt-0.5 rounded text-red-600 focus:ring-red-500">
+                        <span>He leído detenidamente, comprendo y acepto en su totalidad los términos de deslinde de responsabilidad legal. *</span>
+                    </label>
+                </div>
+
+                <div class="flex justify-end gap-2 font-bold pt-1">
+                    <button type="button" onclick="document.getElementById('registerModal').classList.add('hidden')" class="px-3 py-1 text-gray-400 cursor-pointer">Cancelar</button>
+                    <button type="submit" id="submitRegisterBtn" disabled class="px-4 py-1 bg-teal-600 text-white rounded shadow cursor-not-allowed transition">Publicar Registro</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = { databaseURL: "https://rutadelcucharon-e7208-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        let map, miniMap, miniMarker;
+        let localOllasData = {};
+        let markersGroup = L.layerGroup();
+        let currentRole = "PUBLICO";
+        let activeSessionKey = null;
+        let currentSelectedKey = null;
+
+        // Variables de carga aisladas para evitar que el tiempo real borre lo que escribe la señora
+        let tempInsumosList = [];
+        let tempBancosList = [];
+        let isEditingActive = false; 
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initMainMap();
+            initMiniMapForRegister();
+            syncDataOptimized();
+            checkPersistentSession();
+            document.getElementById('globalSearch').addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') triggerGlobalSearch();
+            });
+        });
+
+        function toggleSidebarLeft() {
+            const sb = document.getElementById('sidebarLeft');
+            sb.classList.toggle('-translate-x-full');
+        }
+
+        function initMainMap() {
+            map = L.map('map', { zoomControl: false }).setView([-12.046374, -77.042793], 11);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+            markersGroup.addTo(map);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+        }
+
+        function initMiniMapForRegister() {
+            miniMap = L.map('miniMap', { zoomControl: false }).setView([-12.046374, -77.042793], 11);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(miniMap);
+            miniMarker = L.marker([-12.046374, -77.042793], { draggable: true }).addTo(miniMap);
+            
+            miniMap.on('click', function(e) {
+                const lat = e.latlng.lat;
+                const lng = e.latlng.lng;
+                miniMarker.setLatLng([lat, lng]);
+                document.getElementById('formLat').value = lat;
+                document.getElementById('formLng').value = lng;
+            });
+            miniMarker.on('dragend', function() {
+                const pos = miniMarker.getLatLng();
+                document.getElementById('formLat').value = pos.lat;
+                document.getElementById('formLng').value = pos.lng;
+            });
+        }
+
+        function triggerGlobalSearch() {
+            const val = document.getElementById('globalSearch').value.trim();
+            if (!val) return;
+
+            database.ref('config/admin').once('value').then((snapshot) => {
+                if (snapshot.exists() && snapshot.val().toString() === val) {
+                    document.getElementById('globalSearch').value = "";
+                    currentRole = "ADMIN_GENERAL";
+                    activeSessionKey = null;
+                    localStorage.setItem('cucharon_role', "ADMIN_GENERAL");
+                    localStorage.removeItem('cucharon_key');
+                    applyRoleVisualLayouts();
+                    renderOllasIncremental();
+                    alert("👑 Modo Administrador General Activado.");
+                } else {
+                    filterOllasAndDistrictsLocally(val);
+                }
+            }).catch(() => {
+                filterOllasAndDistrictsLocally(val);
+            });
+        }
+
+        function filterOllasAndDistrictsLocally(query) {
+            const q = query.toLowerCase();
+            let foundKey = null;
+            Object.keys(localOllasData).forEach(key => {
+                const o = localOllasData[key];
+                if ((o.status || "active") === "active" && ((o.nombre && o.nombre.toLowerCase().includes(q)) || (o.distrito && o.distrito.toLowerCase().includes(q)))) {
+                    if (!foundKey) foundKey = key;
+                }
+            });
+            if (foundKey) {
+                const target = localOllasData[foundKey];
+                map.setView([target.lat, target.lng], 15);
+                openPersistentProfilePanel(foundKey);
+            } else {
+                alert("No se encontraron resultados exactos activos para su búsqueda.");
+            }
+        }
+
+        function syncDataOptimized() {
+            database.ref('ollas').on('value', (snapshot) => {
+                localOllasData = snapshot.val() || {};
+                renderOllasIncremental();
+                updateAdminWidgetsDropdowns();
+                
+                if (currentSelectedKey && localOllasData[currentSelectedKey]) {
+                    if (!isEditingActive) {
+                        refreshProfilePanelDetails(currentSelectedKey);
+                    }
+                }
+            });
+
+            // Escuchar el perfil del creador de forma dinámica en tiempo real
+            database.ref('creatorConfig').on('value', (snapshot) => {
+                const data = snapshot.val() || {};
+                renderCreatorProfileUIData(data);
+            });
+        }
+
+        // RENDER DINÁMICO DEL PERFIL DEL CREADOR (Oculta campos vacíos automáticamente para el público)
+        function renderCreatorProfileUIData(data) {
+            // Cargar datos en los campos de edición
+            document.getElementById('editCreatorTitle').value = data.title || "";
+            document.getElementById('editCreatorBio').value = data.bio || "";
+            document.getElementById('editCreatorF1Title').value = data.f1Title || "";
+            document.getElementById('editCreatorF1Desc').value = data.f1Desc || "";
+            document.getElementById('editCreatorF2Title').value = data.f2Title || "";
+            document.getElementById('editCreatorF2Desc').value = data.f2Desc || "";
+            document.getElementById('editCreatorF3Title').value = data.f3Title || "";
+            document.getElementById('editCreatorF3Desc').value = data.f3Desc || "";
+
+            // Portada y Avatar
+            document.getElementById('creatorCover').style.backgroundImage = data.portadaUrl ? `url('${data.portadaUrl}')` : "none";
+            document.getElementById('creatorAvatar').style.backgroundImage = data.avatarUrl ? `url('${data.avatarUrl}')` : "none";
+
+            // Renderizado en la Vista Pública del Lector
+            document.getElementById('displayCreatorTitle').innerText = data.title || "Fundador de la Plataforma";
+            document.getElementById('displayCreatorBio').innerText = data.bio || "Sin descripción proporcionada.";
+
+            // Control de visibilidad dinámico inteligente de las funciones personalizadas
+            if (data.f1Title && data.f1Desc && data.f1Title.trim() !== "" && data.f1Desc.trim() !== "") {
+                document.getElementById('displayCreatorF1Title').innerText = data.f1Title;
+                document.getElementById('displayCreatorF1Desc').innerText = data.f1Desc;
+                document.getElementById('displayCreatorF1Box').classList.remove('hidden');
+            } else {
+                document.getElementById('displayCreatorF1Box').classList.add('hidden');
+            }
+
+            if (data.f2Title && data.f2Desc && data.f2Title.trim() !== "" && data.f2Desc.trim() !== "") {
+                document.getElementById('displayCreatorF2Title').innerText = data.f2Title;
+                document.getElementById('displayCreatorF2Desc').innerText = data.f2Desc;
+                document.getElementById('displayCreatorF2Box').classList.remove('hidden');
+            } else {
+                document.getElementById('displayCreatorF2Box').classList.add('hidden');
+            }
+
+            if (data.f3Title && data.f3Desc && data.f3Title.trim() !== "" && data.f3Desc.trim() !== "") {
+                document.getElementById('displayCreatorF3Title').innerText = data.f3Title;
+                document.getElementById('displayCreatorF3Desc').innerText = data.f3Desc;
+                document.getElementById('displayCreatorF3Box').classList.remove('hidden');
+            } else {
+                document.getElementById('displayCreatorF3Box').classList.add('hidden');
+            }
+        }
+
+        function openCreatorProfileView() {
+            currentSelectedKey = null;
+            document.getElementById('persistentProfilePanel').classList.remove('hidden');
+            document.getElementById('minimizedSessionBar').classList.add('hidden');
+            
+            document.getElementById('panelHeaderTitle').innerText = "👑 El Perfil del Creador";
+            document.getElementById('panelHeaderSubtitle').innerText = "Fundador e Información Oficial";
+            
+            document.getElementById('publicSocialProfileView').classList.add('hidden');
+            document.getElementById('profileForm').classList.add('hidden');
+            document.getElementById('creatorProfileView').classList.remove('hidden');
+
+            if (currentRole === "ADMIN_GENERAL") {
+                document.getElementById('creatorProfileEditForm').classList.remove('hidden');
+                document.getElementById('creatorProfilePublicDisplay').classList.add('hidden');
+                document.getElementById('saveCreatorProfileBtn').classList.remove('hidden');
+                document.getElementById('creatorCoverUploadBtn').classList.remove('hidden');
+                document.getElementById('creatorAvatarUploadBtn').classList.remove('hidden');
+            } else {
+                document.getElementById('creatorProfileEditForm').classList.add('hidden');
+                document.getElementById('creatorProfilePublicDisplay').classList.remove('hidden');
+                document.getElementById('saveCreatorProfileBtn').classList.add('hidden');
+                document.getElementById('creatorCoverUploadBtn').classList.add('hidden');
+                document.getElementById('creatorAvatarUploadBtn').classList.add('hidden');
+            }
+        }
+
+        function handleSaveCreatorProfile() {
+            if (currentRole !== "ADMIN_GENERAL") return;
+            
+            const payload = {
+                title: document.getElementById('editCreatorTitle').value.trim(),
+                bio: document.getElementById('editCreatorBio').value.trim(),
+                f1Title: document.getElementById('editCreatorF1Title').value.trim(),
+                f1Desc: document.getElementById('editCreatorF1Desc').value.trim(),
+                f2Title: document.getElementById('editCreatorF2Title').value.trim(),
+                f2Desc: document.getElementById('editCreatorF2Desc').value.trim(),
+                f3Title: document.getElementById('editCreatorF3Title').value.trim(),
+                f3Desc: document.getElementById('editCreatorF3Desc').value.trim()
+            };
+
+            database.ref('creatorConfig').update(payload).then(() => {
+                alert("✨ ¡Información del Perfil de Creador actualizada exitosamente!");
+            }).catch(e => alert("Error: " + e.message));
+        }
+
+        function uploadCreatorImage(input, fieldName) {
+            if (!input.files || !input.files[0]) return;
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const base64 = e.target.result;
+                database.ref('creatorConfig').update({ [fieldName]: base64 }).then(() => {
+                    alert("📷 Imagen cargada y guardada correctamente.");
+                });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function checkPersistentSession() {
+            const r = localStorage.getItem('cucharon_role');
+            const k = localStorage.getItem('cucharon_key');
+            if (r === "ADMIN_GENERAL") {
+                currentRole = "ADMIN_GENERAL";
+            } else if (r === "ENCARGADA" && k) {
+                currentRole = "ENCARGADA";
+                activeSessionKey = k;
+            }
+            applyRoleVisualLayouts();
+        }
+
+        function applyRoleVisualLayouts() {
+            const container = document.getElementById('authNavButtons');
+            if (currentRole === "PUBLICO") {
+                container.innerHTML = `
+                    <button onclick="document.getElementById('loginModal').classList.remove('hidden')" class="bg-white text-teal-700 font-bold px-3 py-1 rounded-full text-xs hover:bg-gray-100 cursor-pointer">Ingresar</button>
+                    <button onclick="document.getElementById('registerModal').classList.remove('hidden')" class="bg-teal-800 text-white font-bold px-3 py-1 rounded-full text-xs hover:bg-teal-900 cursor-pointer">Registrar Olla</button>
+                `;
+                document.getElementById('adminStickyExitBar').classList.add('hidden');
+                document.getElementById('adminAlertBtn').classList.add('hidden');
+                document.getElementById('adminMessagesBtn').classList.add('hidden');
+                document.getElementById('minimizedSessionBar').classList.add('hidden');
+            } else if (currentRole === "ADMIN_GENERAL") {
+                container.innerHTML = `
+                    <span class="text-xs bg-amber-400 text-zinc-950 font-black px-3 py-1 rounded-full shadow">👑 Modo Admin</span>
+                `;
+                document.getElementById('adminStickyExitBar').classList.remove('hidden');
+                document.getElementById('adminAlertBtn').classList.remove('hidden');
+                document.getElementById('adminMessagesBtn').classList.remove('hidden');
+                document.getElementById('minimizedSessionBar').classList.add('hidden');
+            } else if (currentRole === "ENCARGADA") {
+                container.innerHTML = `
+                    <button onclick="handleLogOutSession()" class="bg-zinc-800 text-white font-bold px-3 py-1 rounded-full text-xs hover:bg-zinc-900 cursor-pointer">Cerrar Sesión</button>
+                `;
+                document.getElementById('adminStickyExitBar').classList.add('hidden');
+                document.getElementById('adminAlertBtn').classList.add('hidden');
+                document.getElementById('adminMessagesBtn').classList.add('hidden');
+                if (currentSelectedKey !== activeSessionKey) {
+                    document.getElementById('minimizedSessionBar').classList.remove('hidden');
+                }
+            }
+        }
+
+        function handleLogOutSession() {
+            currentRole = "PUBLICO";
+            activeSessionKey = null;
+            currentSelectedKey = null;
+            localStorage.removeItem('cucharon_role');
+            localStorage.removeItem('cucharon_key');
+            applyRoleVisualLayouts();
+            renderOllasIncremental();
+            document.getElementById('persistentProfilePanel').classList.add('hidden');
+        }
+
+        function completelyExitAdminMode() {
+            handleLogOutSession();
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const em = document.getElementById('loginEmail').value.trim().toLowerCase();
+            const pas = document.getElementById('loginPassword').value;
+            
+            let found = false;
+            Object.keys(localOllasData).forEach(key => {
+                const o = localOllasData[key];
+                if (o.email && o.email.toLowerCase() === em && o.password === pas) {
+                    found = true;
+            currentRole = "ENCARGADA";
+            activeSessionKey = key;
+            localStorage.setItem('cucharon_role', "ENCARGADA");
+            localStorage.setItem('cucharon_key', key);
+            
+            // 🌟 Conexión a Firebase para reactivar la olla (cambiar "baja" a "active")
+            database.ref(`ollas/${key}`).update({
+                status: "active"
+            }).then(() => {
+                alert("🔓 ¡Sesión iniciada! Tu olla ha sido reactivada con éxito en el mapa.");
+                document.getElementById('loginModal').classList.add('hidden');
+                applyRoleVisualLayouts();
+                openPersistentProfilePanel(key);
+            }).catch((error) => {
+                console.error("Error al reactivar olla:", error);
+                // Si falla la red, igual permitimos ingresar a la sesión
+                document.getElementById('loginModal').classList.add('hidden');
+                applyRoleVisualLayouts();
+                openPersistentProfilePanel(key);
+            });
+                }
+            });
+            if (!found) alert("Credenciales incorrectas. Verifique por favor.");
+        }
+
+        function handleRegister(e) {
+            e.preventDefault();
+            const email = document.getElementById('formEmail').value.trim();
+            const password = document.getElementById('formPassword').value;
+            const nombre = document.getElementById('formName').value.trim();
+            const distrito = document.getElementById('formDistrict').value.trim();
+            const direccion = document.getElementById('formAddress').value.trim();
+            const responsable = document.getElementById('formLeader').value.trim();
+            const telefono = document.getElementById('formPhone').value.trim();
+            const whatsapp = document.getElementById('formWhatsapp').value.trim();
+            const lat = parseFloat(document.getElementById('formLat').value);
+            const lng = parseFloat(document.getElementById('formLng').value);
+
+            if (!lat || !lng) {
+                alert("Por favor, marque la ubicación de la olla en el mapa interactivo.");
+                return;
+            }
+
+            let bName = document.getElementById('formBankName').value.trim();
+            let bAccount = document.getElementById('formBankAccount').value.trim();
+            let bHolder = document.getElementById('formBankHolder').value.trim();
+            let inicialBancos = [];
+            if (bName && bAccount) {
+                inicialBancos.push({ banco: bName, cuenta: bAccount, titular: bHolder });
+            }
+
+            const qrFile = document.getElementById('formQrFile').files[0];
+            if (qrFile) {
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    proceedWithRegistration(email, password, nombre, distrito, direccion, responsable, telefono, whatsapp, lat, lng, inicialBancos, evt.target.result);
+                };
+                reader.readAsDataURL(qrFile);
+            } else {
+                proceedWithRegistration(email, password, nombre, distrito, direccion, responsable, telefono, whatsapp, lat, lng, inicialBancos, "");
+            }
+        }
+
+        function proceedWithRegistration(email, password, nombre, distrito, direccion, responsable, telefono, whatsapp, lat, lng, bancos, qrBase64) {
+            const newRef = database.ref('ollas').push();
+            const payload = {
+                email, password, nombre, distrito, direccion, responsable, telefono, whatsapp, lat, lng,
+                status: "active",
+                qrCode: qrBase64,
+                bancos: bancos,
+                insumos: [
+                    { nombre: "Arroz", estado: "pendiente" },
+                    { nombre: "Aceite", estado: "pendiente" },
+                    { nombre: "Menestras", estado: "pendiente" }
+                ]
+            };
+            newRef.set(payload).then(() => {
+                alert("🎉 ¡Registro publicado exitosamente! Ahora puede iniciar sesión como encargada.");
+                document.getElementById('registerForm').reset();
+                document.getElementById('registerModal').classList.add('hidden');
+            }).catch(e => alert(e.message));
+        }
+
+        // CONTROL AUTOMÁTICO DE COLORES POR CENTAJE Y PUNTOS EN EL MAPA SINCRONIZADOS
+        function renderOllasIncremental() {
+            markersGroup.clearLayers();
+            const listContainer = document.getElementById('ollasList');
+            listContainer.innerHTML = "";
+            let activeCount = 0;
+
+            Object.keys(localOllasData).forEach(key => {
+                const o = localOllasData[key];
+                const status = o.status || "active";
+                
+                // Si el administrador está logueado, ve todo de forma síncrona, incluyendo las ollas dadas de baja
+                if (status === "baja" && currentRole !== "ADMIN_GENERAL") return;
+
+                // Cálculo en tiempo real del porcentaje para pintar el color exacto automáticamente
+                let total = 0, completados = 0, pct = 0;
+                if (o.insumos && Array.isArray(o.insumos)) {
+                    total = o.insumos.length;
+                    completados = o.insumos.filter(i => i.estado === "completado").length;
+                    pct = total > 0 ? Math.round((completados / total) * 100) : 100;
+                }
+
+                // Determinación dinámica del color según el porcentaje real calculado
+                let hueColor = "red"; 
+                if (pct >= 40 && pct < 75) hueColor = "orange";
+                if (pct >= 75) hueColor = "green";
+                if (status === "baja") hueColor = "black";
+
+                if (status === "active") activeCount++;
+
+                // Generar icono personalizado dinámico para el punto del mapa
+                const customIcon = L.icon({
+                    iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-${hueColor}.png`,
+                    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
+                    iconSize: [25, 41],
+                    iconAnchor: [12, 41],
+                    popupAnchor: [1, -34],
+                    shadowSize: [41, 41]
+                });
+
+                // Crear marcador en el mapa principal
+                const m = L.marker([o.lat, o.lng], { icon: customIcon }).addTo(markersGroup);
+                
+                // Arreglo de sintaxis corregido de la URL de Google Maps (sin caracteres rotos)
+                const popHtml = `
+                    <div class="p-2 bg-white rounded-lg">
+                        <p class="font-black text-gray-900 text-xs">${o.nombre || "Sin Nombre"}</p>
+                        <p class="text-teal-600 font-bold text-[10px]">${o.distrito || "Distrito"}</p>
+                        <div class="mt-1.5 flex gap-1">
+                            <button onclick="openPersistentProfilePanel('${key}')" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-1 px-2 rounded text-[10px] transition cursor-pointer">🔎 Ver Perfil</button>
+                            <a href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}" target="_blank" class="bg-gray-800 hover:bg-gray-900 text-white py-1 px-2 rounded flex items-center justify-center text-[10px] transition">📍 GPS</a>
+                        </div>
+                    </div>
+                `;
+                m.bindPopup(popHtml);
+
+                // Agregar a la lista de control de la derecha
+                if (status === "active") {
+                    const row = document.createElement('div');
+                    row.className = "p-2 bg-gray-50 border border-gray-200 rounded-xl hover:bg-teal-50 transition cursor-pointer flex justify-between items-center";
+                    row.onclick = () => {
+                        map.setView([o.lat, o.lng], 15);
+                        openPersistentProfilePanel(key);
+                    };
+                    row.innerHTML = `
+                        <div>
+                            <p class="font-bold text-gray-800 text-[11px] leading-tight">${o.nombre}</p>
+                            <p class="text-[9px] text-gray-400">${o.distrito}</p>
+                        </div>
+                        <span class="text-[9px] font-black px-2 py-0.5 rounded-full ${pct >= 75 ? 'bg-green-100 text-green-800' : pct >= 40 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800'}">${pct}%</span>
+                    `;
+                    listContainer.appendChild(row);
+                }
+            });
+
+            document.getElementById('ollasCount').innerText = activeCount;
+        }
+
+        function openPersistentProfilePanel(key) {
+            currentSelectedKey = key;
+            isEditingActive = false; // Resetear bandera al abrir un nuevo perfil
+            document.getElementById('persistentProfilePanel').classList.remove('hidden');
+            document.getElementById('minimizedSessionBar').classList.add('hidden');
+            
+            refreshProfilePanelDetails(key);
+            listenChatMessagesRealtime(key);
+        }
+
+        function refreshProfilePanelDetails(key) {
+            const o = localOllasData[key];
+            if (!o) return;
+
+            const status = o.status || "active";
+
+            // Si es la Encargada de esta Olla, mostrar el Formulario de Edición Auténtica
+            if (currentRole === "ENCARGADA" && activeSessionKey === key) {
+                document.getElementById('panelHeaderTitle').innerText = "⚙️ Gestionar Mi Olla Común";
+                document.getElementById('panelHeaderSubtitle').innerText = "Mantén actualizados tus datos y necesidades";
+                
+                document.getElementById('publicSocialProfileView').classList.add('hidden');
+                document.getElementById('creatorProfileView').classList.add('hidden');
+                document.getElementById('profileForm').classList.remove('hidden');
+
+                document.getElementById('profileKey').value = key;
+                document.getElementById('profileName').value = o.nombre || "";
+                document.getElementById('profileLeader').value = o.responsable || "";
+                document.getElementById('profilePhone').value = o.telefono || "";
+                document.getElementById('profileTargetWhatsapp').value = o.whatsapp || "";
+                document.getElementById('profileAddress').value = o.direccion || "";
+                document.getElementById('profileEmailDisplay').value = o.email || "";
+                document.getElementById('profilePassword').value = o.password || "";
+
+                // Badge de estado de la Olla
+                const badgeForm = document.getElementById('profileStatusBadgeForm');
+                if (status === "baja") {
+                    badgeForm.innerText = "Dada de Baja";
+                    badgeForm.className = "text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-sm uppercase bg-zinc-700 text-white";
+                } else {
+                    badgeForm.innerText = "Activa";
+                    badgeForm.className = "text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-sm uppercase bg-green-600 text-white";
+                }
+
+                // Imágenes de portada y avatar de la Olla
+                document.getElementById('profileCoverPreview').style.backgroundImage = o.portada ? `url('${o.portada}')` : "none";
+                document.getElementById('profileAvatarPreview').style.backgroundImage = o.avatar ? `url('${o.avatar}')` : "none";
+
+                // AISLAMIENTO: Sólo inicializar las variables temporales locales la primera vez que se carga
+                if (!isEditingActive) {
+                    tempInsumosList = o.insumos ? [...o.insumos] : [];
+                    tempBancosList = o.bancos ? [...o.bancos] : [];
+                    isEditingActive = true; // Activar bandera para que el syncFirebase no pise lo que escribe la señora
+                }
+
+                renderLocalInsumosForm();
+                renderLocalBancosForm();
+            } 
+            // De lo contrario, renderizar la Vista Pública o Administrador General
+            else {
+                document.getElementById('panelHeaderTitle').innerText = "📋 Perfil Comunitario";
+                document.getElementById('panelHeaderSubtitle').innerText = "Información pública de libre acceso";
+                
+                document.getElementById('profileForm').classList.add('hidden');
+                document.getElementById('creatorProfileView').classList.add('hidden');
+                document.getElementById('publicSocialProfileView').classList.remove('hidden');
+
+                document.getElementById('socialCover').style.backgroundImage = o.portada ? `url('${o.portada}')` : "none";
+                document.getElementById('socialAvatar').style.backgroundImage = o.avatar ? `url('${o.avatar}')` : "none";
+                document.getElementById('socialName').innerText = o.nombre || "Sin Nombre";
+                document.getElementById('socialDistrict').innerText = `📍 Olla Común de ${o.distrito || "Distrito indefinido"}`;
+                document.getElementById('socialAddress').innerText = o.direccion || "No especificada";
+                document.getElementById('socialLeader').innerText = o.responsable || "No especificado";
+                document.getElementById('socialPhone').innerText = o.telefono || "No especificado";
+
+                // Badge público de estado de la Olla
+                const sBadge = document.getElementById('socialStatusBadge');
+                if (status === "baja") {
+                    sBadge.innerText = "🛑 BAJA PROVISIONAL";
+                    sBadge.className = "text-[10px] font-black px-3 py-1 rounded-full uppercase bg-zinc-800 text-white shadow";
+                } else {
+                    sBadge.innerText = "✅ ACTIVA Y EN LÍNEA";
+                    sBadge.className = "text-[10px] font-black px-3 py-1 rounded-full uppercase bg-green-600 text-white shadow";
+                }
+
+                // WhatsApp Link Botón
+                const waBox = document.getElementById('socialWhatsappContainer');
+                if (o.whatsapp) {
+                    waBox.innerHTML = `<a href="https://wa.me/51${o.whatsapp}" target="_blank" class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1 rounded-lg transition mt-1 shadow-sm">💬 Escribir al WhatsApp de la Olla</a>`;
+                } else {
+                    waBox.innerHTML = "";
+                }
+
+                // Botón GPS Corregido
+                document.getElementById('socialMapsBtnContainer').innerHTML = `<a href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}" target="_blank" class="inline-flex items-center bg-gray-100 hover:bg-gray-200 text-gray-800 border rounded-lg px-2.5 py-1 text-[11px] font-medium transition shadow-sm">📍 Abrir ubicación exacta en Google Maps</a>`;
+
+                // Calcular Porcentaje de Abastecimiento Actual Dinámico
+                let total = 0, completados = 0, pct = 0;
+                if (o.insumos && Array.isArray(o.insumos)) {
+                    total = o.insumos.length;
+                    completados = o.insumos.filter(i => i.estado === "completado").length;
+                    pct = total > 0 ? Math.round((completados / total) * 100) : 100;
+                }
+
+                const pBar = document.getElementById('socialProgressBar');
+                pBar.style.width = `${pct}%`;
+                pBar.className = `h-full transition-all duration-500 ${pct >= 75 ? 'bg-green-500' : pct >= 40 ? 'bg-orange-500' : 'bg-red-500'}`;
+                document.getElementById('socialProgressText').innerText = `${pct}% Insumos cubiertos (${completados}/${total})`;
+
+                // Mostrar Alimentos Faltantes en la Vista Pública de Libre Acceso
+                const insumosBox = document.getElementById('socialInsumosBox');
+                insumosBox.innerHTML = "";
+                if (o.insumos && o.insumos.length > 0) {
+                    o.insumos.forEach((ins, idx) => {
+                        const span = document.createElement('span');
+                        // Evento onclick limpio: Si es Admin, puede tachar el insumo directo sin romper el chat
+                        span.onclick = (e) => {
+                            e.stopPropagation();
+                            if (currentRole === "ADMIN_GENERAL") {
+                                toggleInsumoEstadoDirectoByAdmin(key, idx);
+                            }
+                        };
+                        if (ins.estado === "completado") {
+                            span.className = "text-[10px] px-2 py-0.5 rounded-md font-bold insumo-item-completado select-none transition-all";
+                            span.innerText = `✓ ${ins.nombre}`;
+                        } else {
+                            span.className = "text-[10px] px-2 py-0.5 rounded-md font-bold insumo-item-pendiente select-none transition-all cursor-pointer hover:bg-red-200";
+                            span.innerText = ins.nombre;
+                        }
+                        insumosBox.appendChild(span);
+                    });
+                } else {
+                    insumosBox.innerHTML = `<p class="text-gray-400 text-[10px] italic">No hay necesidades registradas en este momento.</p>`;
+                }
+
+                // Bancos y QR
+                const bancosBox = document.getElementById('socialBancosBox');
+                bancosBox.innerHTML = "";
+                if (o.bancos && o.bancos.length > 0) {
+                    o.bancos.forEach(b => {
+                        const bDiv = document.createElement('div');
+                        bDiv.className = "bg-gray-50 border p-2 rounded-lg text-[11px] leading-tight select-all shadow-inner";
+                        bDiv.innerHTML = `🏦 <strong>${b.banco}:</strong> ${b.cuenta}<br><span class="text-gray-500 text-[10px]">Titular: ${b.titular || 'No especificado'}</span>`;
+                        bancosBox.appendChild(bDiv);
+                    });
+                } else {
+                    bancosBox.innerHTML = `<p class="text-gray-400 text-[10px] italic">No se agregaron cuentas de depósito.</p>`;
+                }
+
+                const qrBox = document.getElementById('socialQrBox');
+                if (o.qrCode) {
+                    document.getElementById('socialQrImg').src = o.qrCode;
+                    qrBox.classList.remove('hidden');
+                    document.getElementById('downloadQrBtn').onclick = () => {
+                        const a = document.createElement('a');
+                        a.href = o.qrCode;
+                        a.download = `QR_${o.nombre || 'Olla'}.png`;
+                        a.click();
+                    };
+                } else {
+                    qrBox.classList.add('hidden');
+                }
+
+                // Reputación y Estrellas
+                let avg = 0, count = 0;
+                if (o.ratings) {
+                    const keys = Object.keys(o.ratings);
+                    count = keys.length;
+                    let sum = 0;
+                    keys.forEach(k => sum += o.ratings[k]);
+                    avg = count > 0 ? (sum / count).toFixed(1) : 0.0;
+                }
+                document.getElementById('socialRatingAverage').innerText = avg;
+                document.getElementById('socialRatingCount').innerText = `(${count} votos)`;
+                
+                const starsCont = document.getElementById('socialStarsContainer');
+                starsCont.innerHTML = "";
+                const roundedAvg = Math.round(avg);
+                for (let i = 1; i <= 5; i++) {
+                    starsCont.innerHTML += i <= roundedAvg ? "★" : "☆";
+                }
+
+                // Paneles Especiales Exclusivos para el Administrador General
+                const chatBoxAdmin = document.getElementById('chatSectionContainerInAdminView');
+                const controlsAdmin = document.getElementById('adminControlsInsideProfile');
+                if (currentRole === "ADMIN_GENERAL") {
+                    chatBoxAdmin.classList.remove('hidden');
+                    controlsAdmin.classList.remove('hidden');
+                    document.getElementById('adminFieldEmail').innerText = o.email || "Sin correo";
+                } else {
+                    chatBoxAdmin.classList.add('hidden');
+                    controlsAdmin.classList.add('hidden');
+                }
+            }
+        }
+
+        // FUNCIONES DE CONTROL DE LISTA LOCAL DE LA ENCARGADA (Aisladas del Tiempo Real)
+        function renderLocalInsumosForm() {
+            const container = document.getElementById('profileInsumosContenedor');
+            container.innerHTML = "";
+            tempInsumosList.forEach((ins, idx) => {
+                const btn = document.createElement('button');
+                btn.type = "button";
+                btn.className = `text-[10px] px-2 py-0.5 rounded font-bold shadow-sm transition border ${ins.estado === 'completado' ? 'bg-gray-200 text-gray-500 line-through' : 'bg-red-100 text-red-800 border-red-200 hover:bg-red-200'}`;
+                btn.innerText = ins.nombre;
+                btn.onclick = () => {
+                    tempInsumosList[idx].estado = tempInsumosList[idx].estado === 'pendiente' ? 'completado' : 'pendiente';
+                    renderLocalInsumosForm();
+                };
+                
+                const delBtn = document.createElement('span');
+                delBtn.innerText = " ✕";
+                delBtn.className = "text-red-600 font-bold ml-1 cursor-pointer hover:text-red-900";
+                delBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    tempInsumosList.splice(idx, 1);
+                    renderLocalInsumosForm();
+                };
+                btn.appendChild(delBtn);
+                container.appendChild(btn);
+            });
+        }
+
+        function addInsumoDynamic() {
+            const txt = document.getElementById('inputInsumo').value.trim();
+            if (!txt) return;
+            tempInsumosList.push({ nombre: txt, estado: "pendiente" });
+            document.getElementById('inputInsumo').value = "";
+            renderLocalInsumosForm();
+        }
+
+        function renderLocalBancosForm() {
+            const container = document.getElementById('profileBancosContenedor');
+            container.innerHTML = "";
+            tempBancosList.forEach((b, idx) => {
+                const div = document.createElement('div');
+                div.className = "flex justify-between items-center bg-white p-1.5 border rounded text-[11px]";
+                div.innerHTML = `
+                    <div>
+                        <strong>${b.banco}:</strong> ${b.cuenta}<br>
+                        <span class="text-gray-400 text-[10px]">Titular: ${b.titular || 'No asignado'}</span>
+                    </div>
+                `;
+                const del = document.createElement('button');
+                del.type = "button";
+                del.className = "text-red-500 font-bold px-1.5 cursor-pointer hover:text-red-700";
+                del.innerText = "✕";
+                del.onclick = () => {
+                    tempBancosList.splice(idx, 1);
+                    renderLocalBancosForm();
+                };
+                div.appendChild(del);
+                container.appendChild(div);
+            });
+        }
+
+        function addBankDynamic() {
+            const bName = document.getElementById('inputBankName').value.trim();
+            const bAccount = document.getElementById('inputBankAccount').value.trim();
+            const bHolder = document.getElementById('inputBankHolder').value.trim();
+            if (!bName || !bAccount) {
+                alert("Ingrese el banco y el número de cuenta de depósito.");
+                return;
+            }
+            tempBancosList.push({ banco: bName, cuenta: bAccount, titular: bHolder });
+            document.getElementById('inputBankName').value = "";
+            document.getElementById('inputBankAccount').value = "";
+            document.getElementById('inputBankHolder').value = "";
+            renderLocalBancosForm();
+        }
+
+        // FUNCIÓN TACHADO DIRECTO POR ADMIN SIN ALTERAR INTERFAZ O CHATS
+        function toggleInsumoEstadoDirectoByAdmin(ollaKey, insumoIdx) {
+            if (currentRole !== "ADMIN_GENERAL") return;
+            const ref = database.ref(`ollas/${ollaKey}/insumos/${insumoIdx}/estado`);
+            ref.once('value').then(snap => {
+                const currentEst = snap.val() || "pendiente";
+                const nextEst = currentEst === "pendiente" ? "completado" : "pendiente";
+                ref.set(nextEst);
+            });
+        }
+
+        function handleUpdateProfile() {
+            const key = document.getElementById('profileKey').value;
+            if (!key) return;
+
+            const payload = {
+                nombre: document.getElementById('profileName').value.trim(),
+                responsable: document.getElementById('profileLeader').value.trim(),
+                telefono: document.getElementById('profilePhone').value.trim(),
+                whatsapp: document.getElementById('profileTargetWhatsapp').value.trim(),
+                direccion: document.getElementById('profileAddress').value.trim(),
+                password: document.getElementById('profilePassword').value.trim(),
+                insumos: tempInsumosList,
+                bancos: tempBancosList
+            };
+
+            const qrFile = document.getElementById('profileQrFile').files[0];
+            if (qrFile) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    payload.qrCode = e.target.result;
+                    sendUpdateProfileToFirebase(key, payload);
+                };
+                reader.readAsDataURL(qrFile);
+            } else {
+                sendUpdateProfileToFirebase(key, payload);
+            }
+        }
+
+        function sendUpdateProfileToFirebase(key, payload) {
+            database.ref(`ollas/${key}`).update(payload).then(() => {
+                alert("✨ ¡Los cambios de tu perfil se han guardado con éxito!");
+                isEditingActive = false; // Permitir que el panel vuelva a sincronizarse con los cambios guardados
+                refreshProfilePanelDetails(key);
+            }).catch(e => alert(e.message));
+        }
+
+        function previewAndUpdateImage(fileInput, containerId) {
+            if (!fileInput.files || !fileInput.files[0]) return;
+            const file = fileInput.files[0];
+            const key = document.getElementById('profileKey').value;
+            if (!key) return;
+
+            const progressId = containerId === 'profileCoverPreview' ? 'profileCoverProgress' : 'profileAvatarProgress';
+            const nodeName = containerId === 'profileCoverPreview' ? 'portada' : 'avatar';
+
+            document.getElementById(progressId).classList.remove('hidden');
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const base64 = e.target.result;
+                database.ref(`ollas/${key}`).update({ [nodeName]: base64 }).then(() => {
+                    document.getElementById(progressId).classList.add('hidden');
+                    document.getElementById(containerId).style.backgroundImage = `url('${base64}')`;
+                });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // SOLICITUD DE CONTRASEÑA OBLIGATORIA PARA DAR DE BAJA MI OLLA
+        function handleDeactivateOlla() {
+            const key = document.getElementById('profileKey').value;
+            if (!key) return;
+
+            const o = localOllasData[key];
+            if (!o) return;
+
+            // Solicitar explícitamente la contraseña actual para verificar identidad
+            const passConfirm = prompt("⚠️ ATENCIÓN: Para dar de baja provisionalmente su olla, por favor ingrese su CONTRASEÑA de acceso para confirmar su identidad:");
+            if (passConfirm === null) return; // Cancelado por la usuaria
+
+            if (passConfirm !== o.password) {
+                alert("❌ La contraseña ingresada es incorrecta. No se puede proceder con la baja.");
+                return;
+            }
+
+            const alertReason = prompt("Escriba brevemente el motivo de la baja (Ej. Falta de agua, Refacción del local, etc.):");
+            const motivo = alertReason ? alertReason.trim() : "Baja temporal voluntaria solicitada por la encargada";
+
+            // Marcar estado como baja
+            database.ref(`ollas/${key}/status`).set("baja").then(() => {
+                // Registrar log en el historial de bajas para el panel del administrador general
+                const bajaLogRef = database.ref('bajas_logs').push();
+                bajaLogRef.set({
+                    ollaKey: key,
+                    nombreOlla: o.nombre || "Olla Común",
+                    motivo: motivo,
+                    fecha: new Date().toLocaleString(),
+                    timestamp: firebase.database.ServerValue.TIMESTAMP
+                });
+
+                alert("🛑 Su olla ha sido dada de baja del mapa. Recuerde que cuenta con un plazo de 30 días calendario para reactivarla comunicándose con soporte técnico antes de su eliminación permanente del servidor.");
+                handleLogOutSession();
+            }).catch(e => alert(e.message));
+        }
+
+        function handleDeleteOllaPermanently() {
+            if (currentRole !== "ADMIN_GENERAL" || !currentSelectedKey) return;
+            if (confirm("🚨 ¿Está ABSOLUTAMENTE seguro de eliminar permanentemente esta olla común de todo el servidor? Esta acción es irreversible.")) {
+                const key = currentSelectedKey;
+                database.ref(`ollas/${key}`).remove().then(() => {
+                    alert("Olla eliminada permanentemente.");
+                    closeCurrentProfileViewOnly();
+                });
+            }
+        }
+
+        // CHAT SINCRONIZADO DE CORRECCIÓN DE AUTORÍA (ADMINISTRADOR / ENCARGADA)
+        function listenChatMessagesRealtime(ollaKey) {
+            database.ref(`chats/${ollaKey}`).on('value', (snapshot) => {
+                const messages = snapshot.val() || {};
+                
+                const boxAdmin = document.getElementById('chatBoxMessagesAdminView');
+                const boxEncargada = document.getElementById('chatBoxMessagesEncargadaView');
+                
+                let htmlContent = "";
+                
+                // Ordenar mensajes cronológicamente
+                const sortedKeys = Object.keys(messages).sort((a,b) => (messages[a].timestamp || 0) - (messages[b].timestamp || 0));
+                
+                sortedKeys.forEach(k => {
+                    const m = messages[k];
+                    // Validación de campos nulos para evitar el texto "undefined"
+                    const txt = m.texto || "";
+                    const autor = m.autor || "SISTEMA";
+                    const f = m.fecha || "";
+
+                    if (autor === "ADMINISTRADOR") {
+                        htmlContent += `
+                            <div class="text-right">
+                                <div class="inline-block bg-amber-500 text-zinc-950 p-2 rounded-xl rounded-tr-none max-w-[85%] text-left shadow-sm">
+                                    <p class="font-black text-[9px] uppercase tracking-wider opacity-75">🛡️ Soporte Técnico</p>
+                                    <p class="mt-0.5 leading-snug font-medium break-words">${txt}</p>
+                                    <span class="block text-[8px] text-right opacity-60 mt-0.5">${f}</span>
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                        htmlContent += `
+                            <div class="text-left">
+                                <div class="inline-block bg-gray-200 text-gray-800 p-2 rounded-xl rounded-tl-none max-w-[85%] shadow-sm">
+                                    <p class="font-black text-[9px] text-teal-700 uppercase tracking-wider">👵 Encargada Olla</p>
+                                    <p class="mt-0.5 leading-snug font-medium break-words">${txt}</p>
+                                    <span class="block text-[8px] text-gray-400 mt-0.5">${f}</span>
+                                </div>
+                            </div>
+                        `;
+                    }
+                });
+
+                if (htmlContent === "") {
+                    htmlContent = `<p class="text-gray-400 italic text-[10px] text-center py-4">No hay mensajes previos en este canal de soporte.</p>`;
+                }
+
+                boxAdmin.innerHTML = htmlContent;
+                boxEncargada.innerHTML = htmlContent;
+                
+                boxAdmin.scrollTop = boxAdmin.scrollHeight;
+                boxEncargada.scrollTop = boxEncargada.scrollHeight;
+
+                // Actualizar leídos dinámicamente según quién se encuentra mirando la pantalla activa
+                if (currentRole === "ADMIN_GENERAL" && currentSelectedKey === ollaKey) {
+                    database.ref(`chats/${ollaKey}`).once('value').then(s => {
+                        s.forEach(child => { if (!child.val().adminRead) child.ref.update({ adminRead: true }); });
+                    });
+                }
+                if (currentRole === "ENCARGADA" && activeSessionKey === ollaKey && currentSelectedKey === ollaKey) {
+                    database.ref(`chats/${ollaKey}`).once('value').then(s => {
+                        s.forEach(child => { if (!child.val().encargadaRead) child.ref.update({ encargadaRead: true }); });
+                    });
+                }
+            });
+        }
+
+        function sendChatMessage(inputId) {
+            // Determinar la llave del chat basado en el contexto visual activo
+            const targetKey = (currentRole === "ADMIN_GENERAL") ? currentSelectedKey : activeSessionKey;
+            if (!targetKey) return;
+
+            const input = document.getElementById(inputId);
+            const rawText = input.value.trim();
+            if (!rawText) return;
+
+            // Validación de longitud por seguridad (Máximo 100 palabras)
+            const words = rawText.split(/\s+/);
+            if (words.length > 100) {
+                alert("El mensaje excede el límite permitido de 100 palabras por envío.");
+                return;
+            }
+
+            // Identificar el autor auténtico de manera estricta según el rol del usuario
+            let autorAsignado = "ENCARGADA";
+            let flagAdminRead = false;
+            let flagEncargadaRead = true;
+
+            if (currentRole === "ADMIN_GENERAL") {
+                autorAsignado = "ADMINISTRADOR";
+                flagAdminRead = true;
+                flagEncargadaRead = false;
+            }
+
+            const msgRef = database.ref(`chats/${targetKey}`).push();
+            msgRef.set({
+                autor: autorAsignado,
+                texto: rawText,
+                fecha: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                timestamp: firebase.database.ServerValue.TIMESTAMP,
+                adminRead: flagAdminRead,
+                encargadaRead: flagEncargadaRead
+            }).then(() => {
+                input.value = "";
+            });
+        }
+
+        // CONTROLES Y DROPDOWNS SÍNCRONOS DEL PANEL ADMINISTRATIVO GENERAL (LISTA DE BAJAS E HISTORIAL)
+        function updateAdminWidgetsDropdowns() {
+            if (currentRole !== "ADMIN_GENERAL") return;
+
+            // 1. Mensajes sin leer de chats activos
+            database.ref('chats').once('value', (snap) => {
+                const chats = snap.val() || {};
+                let unreadChatsCount = 0;
+                const messagesList = document.getElementById('messagesList');
+                messagesList.innerHTML = "";
+
+                Object.keys(chats).forEach(ollaKey => {
+                    const messages = chats[ollaKey];
+                    let unreadCountForThisOlla = 0;
+                    
+                    Object.keys(messages).forEach(mKey => {
+                        if (messages[mKey].adminRead === false) {
+                            unreadCountForThisOlla++;
+                        }
+                    });
+
+                    if (unreadCountForThisOlla > 0) {
+                        unreadChatsCount++;
+                        const ollaName = localOllasData[ollaKey] ? localOllasData[ollaKey].nombre : "Olla Común";
+                        const mRow = document.createElement('div');
+                        mRow.className = "p-1.5 bg-slate-700 hover:bg-slate-600 rounded flex justify-between items-center cursor-pointer mb-1";
+                        mRow.onclick = () => openPersistentProfilePanel(ollaKey);
+                        mRow.innerHTML = `<span>💬 <strong>${ollaName}</strong></span> <span class="bg-blue-500 text-white font-black text-[9px] px-1.5 py-0.5 rounded-full">${unreadCountForThisOlla} nuevos</span>`;
+                        messagesList.appendChild(mRow);
+                    }
+                });
+
+                document.getElementById('messagesCount').innerText = unreadChatsCount;
+                if (unreadChatsCount === 0) {
+                    messagesList.innerHTML = `<p class="text-slate-400 italic text-[10px]">No hay canales con mensajes nuevos.</p>`;
+                }
+            });
+
+            // 2. Historial de alertas de Ollas dadas de Baja del Servidor (Sincronización instantánea)
+            database.ref('bajas_logs').on('value', (snap) => {
+                const logs = snap.val() || {};
+                const alertsList = document.getElementById('alertsList');
+                alertsList.innerHTML = "";
+                let countBajas = 0;
+
+                // Ordenar de más reciente a más antiguo
+                const sortedLogKeys = Object.keys(logs).sort((a, b) => (logs[b].timestamp || 0) - (logs[a].timestamp || 0));
+
+                sortedLogKeys.forEach(logKey => {
+                    const log = logs[logKey];
+                    countBajas++;
+
+                    const aRow = document.createElement('div');
+                    aRow.className = "p-1.5 bg-zinc-700 hover:bg-zinc-600 rounded flex flex-col gap-0.5 cursor-pointer mb-1 border-l-2 border-orange-500";
+                    // Al hacer clic, abre el perfil de la olla dada de baja para ver sus datos/eliminarla
+                    aRow.onclick = () => openPersistentProfilePanel(log.ollaKey);
+                    aRow.innerHTML = `
+                        <div class="flex justify-between items-center font-bold text-orange-400">
+                            <span>🛑 ${log.nombreOlla}</span>
+                            <span class="text-[8px] text-zinc-400 font-normal">${log.fecha}</span>
+                        </div>
+                        <p class="text-zinc-300 text-[10px] leading-tight">Motivo: ${log.motivo}</p>
+                    `;
+                    alertsList.appendChild(aRow);
+                });
+
+                document.getElementById('alertCount').innerText = countBajas;
+                if (countBajas === 0) {
+                    alertsList.innerHTML = `<p class="text-zinc-400 italic text-[10px]">No hay registros de ollas dadas de baja.</p>`;
+                }
+            });
+        }
+
+        function toggleAlertsDropdown() {
+            document.getElementById('alertsDropdown').classList.toggle('hidden');
+            document.getElementById('messagesDropdown').classList.add('hidden');
+        }
+
+        function toggleMessagesDropdown() {
+            document.getElementById('messagesDropdown').classList.toggle('hidden');
+            document.getElementById('alertsDropdown').classList.add('hidden');
+        }
+
+        function closeCurrentProfileViewOnly() {
+            document.getElementById('persistentProfilePanel').classList.add('hidden');
+            if (currentSelectedKey) {
+                database.ref(`chats/${currentSelectedKey}`).off();
+            }
+            currentSelectedKey = null;
+            if (localStorage.getItem('cucharon_role') === "ENCARGADA" && activeSessionKey) {
+                document.getElementById('minimizedSessionBar').classList.remove('hidden');
+            }
+        }
+
+        function maximizeEncargadaSession() {
+            if (activeSessionKey) {
+                document.getElementById('minimizedSessionBar').classList.add('hidden');
+                openPersistentProfilePanel(activeSessionKey);
+            }
+        }
+
+        function toggleSidebarRight() {
+            const bar = document.getElementById('sidebarRight');
+            const btn = document.getElementById('openSidebarRightBtn');
+            bar.classList.toggle('hidden');
+            if (bar.classList.contains('hidden')) btn.classList.remove('hidden');
+            else btn.classList.add('hidden');
+        }
+
+        function togglePassVisibility(id) {
+            const f = document.getElementById(id);
+            f.type = f.type === "password" ? "text" : "password";
+        }
+
+        function toggleRegisterButton() {
+            const chk = document.getElementById('privacyCheck');
+            const btn = document.getElementById('submitRegisterBtn');
+            if (chk.checked) {
+                btn.removeAttribute('disabled');
+                btn.className = "px-4 py-1 bg-teal-600 text-white rounded shadow hover:bg-teal-700 transition cursor-pointer font-bold";
+            } else {
+                btn.setAttribute('disabled', 'true');
+                btn.className = "px-4 py-1 bg-teal-600 text-white rounded shadow cursor-not-allowed transition opacity-50 font-bold";
+            }
+        }
+
+        function getCurrentLocationGPS() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition((position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    miniMap.setView([lat, lng], 16);
+                    miniMarker.setLatLng([lat, lng]);
+                    document.getElementById('formLat').value = lat;
+                    document.getElementById('formLng').value = lng;
+                    alert("🎯 Ubicación GPS obtenida con éxito.");
+                }, () => {
+                    alert("No se pudo obtener el GPS. Por favor marque manualmente en el mapa.");
+                });
+            } else {
+                alert("Su dispositivo no soporta geolocalización.");
+            }
+        }
+
+        function copyCurrentInsumosListToClipboard() {
+            let texto = "Necesidades actuales de nuestra Olla Común:\n";
+            const items = (currentRole === "ENCARGADA" && activeSessionKey === currentSelectedKey) ? tempInsumosList : (localOllasData[currentSelectedKey]?.insumos || []);
+            
+            const pendientes = items.filter(i => i.estado !== 'completado');
+            if (pendientes.length === 0) {
+                texto += "- ¡Estamos totalmente abastecidos por el momento!";
+            } else {
+                pendientes.forEach(i => texto += `- Faltante: ${i.nombre}\n`);
+            }
+            navigator.clipboard.writeText(texto).then(() => alert("📋 Lista de alimentos faltantes copiada al portapapeles."));
+        }
+
+        function pasteInsumosListFromClipboard() {
+            navigator.clipboard.readText().then(text => {
+                if (!text) return;
+                const lineas = text.split("\n");
+                lineas.forEach(l => {
+                    let limpio = l.replace("- Faltante:", "").replace("-", "").trim();
+                    if (limpio && !limpio.includes("Necesidades actuales") && !limpio.includes("abastecidos")) {
+                        tempInsumosList.push({ nombre: limpio, estado: "pendiente" });
+                    }
+                });
+                renderLocalInsumosForm();
+            }).catch(() => alert("Por favor brinde permisos para leer el portapapeles."));
+        }
+
+        function submitRating(stars) {
+            if (!currentSelectedKey) return;
+            const uid = localStorage.getItem('cucharon_uid') || 'u_' + Math.random().toString(36).substr(2, 9);
+            localStorage.setItem('cucharon_uid', uid);
+            
+            database.ref(`ollas/${currentSelectedKey}/ratings/${uid}`).set(stars).then(() => {
+                alert("⭐ ¡Gracias por calificar la reputación de esta olla común!");
+            });
+        }
+    </script>
+</body></html>
